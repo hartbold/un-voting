@@ -1,0 +1,83 @@
+---
+title: "01"
+format: html
+---
+
+```{r}
+library(dplyr)
+library(ggplot2)
+```
+
+```{r}
+votes <- readRDS("./votes.rds")
+glimpse(votes)
+```
+
+Els valors que adopta `vote`, variable que explica la posició del país (`ccode`) són:
+
+```         
+1: Sí 
+2: Abstenció 
+3: No 
+8: No present 
+9: No és membre
+```
+
+Si prenem l'any 1945 com a inici de l'activitat de l'ONU i el nombre de sessió com l'any en el que es desenvolupa la votació respecte l'inici d'activitat, podem calcular l'any en el que tenen lloc les sessions:
+
+```{r}
+votes <- votes %>% 
+  mutate(any = session + 1945)
+```
+
+Aprofitem també per carregar la informació del país a partir del ccode referent a la codificació de COW que tenim disponible al paquet de countrycodes:
+
+```{r}
+library(countrycode)
+
+votes <- votes %>%
+  mutate(pais = countrycode(ccode, "cown", "country.name"))
+```
+
+Amb les dades parcialment ordenades, les podem explorar:
+
+```{r}
+# Anys amb un major número de resolucions votades a si
+votes %>%
+  group_by(any) %>%
+  summarize(total = n(),
+            percent_yes = mean(vote == 1)) %>% 
+  arrange(desc(percent_yes)) %>%
+  head(3)
+```
+
+```{r}
+# O si agrupem per país podem trobar els més asertius i els menys al vot positiu:
+votes_pais <- votes %>%
+  group_by(pais) %>%
+  summarize(total = n(),
+            percent_yes = mean(vote == 1))
+
+votes_pais %>% arrange(desc(percent_yes)) %>% head(3)
+votes_pais %>% arrange(percent_yes) %>% head(3)
+```
+
+```{r}
+# I ho visualitzem per any:
+votes %>% group_by(any) %>%
+  summarise(percent_yes = mean(vote == 1), percent_no = mean(vote == 3)) %>%
+  ggplot(aes(any, percent_yes)) +
+    geom_line() +
+    theme_minimal()
+```
+
+```{r}
+# O el fem més complet, agrupant-ho per país; carregant només els 5 primers resultats:
+votes %>% group_by(any, pais) %>%
+  summarise(percent_yes = mean(vote == 1), percent_no = mean(vote == 3)) %>%
+  filter(pais %in% c("Spain", "United States", "France", "Germany", "China", "Japan")) %>%
+  ggplot(aes(any, percent_yes)) +
+    facet_wrap(~pais, scales="free_y") + 
+    geom_line() +
+    theme_minimal()
+```

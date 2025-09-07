@@ -1,0 +1,77 @@
+---
+title: "02"
+format: html
+---
+
+Entrem a analitzar el cas d'Espanya mitjançant les mètriques estadístiques rellevants.
+
+```{r}
+votes_esp <- votes %>% filter(pais == "Spain") %>% 
+  group_by(any) %>%
+  mutate(total = n(), percent_yes = mean(vote == 1)) %>%
+  ungroup()
+
+summary(votes_esp)
+```
+
+```{r}
+# I aplicant el model de regressió lineal podem analitzar amb més precisió les dades de les votacions d'Espanya.
+model_esp <- lm(percent_yes ~any, data = votes_esp)
+```
+
+```{r}
+summary(model_esp)
+```
+També amb el packet broom es poden recuperar aquestes dades d'una forma més neta:
+
+```{r}
+broom::glance(model_esp)
+```
+
+```{r}
+broom::tidy(model_esp)
+```
+A partir d'aquests resultats, es pot veure com l'estimació de canvi respecte a que Espanya voti que sí a les sesions és de 0.006585456.
+Un altre valor rellevant és el valor p, que establint-se a 1.79489, ens pot servir per determinar la nulitat de les hipòtesis plantejades.
+
+I també ho podem fer per tots els països:
+
+```{r}
+library(purrr)
+library(tidyr)
+
+models <- votes %>%
+  group_by(pais, any) %>%
+  summarize(total = n(), percent_yes = mean(vote == 1)) %>%
+  nest(-pais) %>%
+  mutate(model = map(data, ~lm(percent_yes ~any, .)))
+```
+
+I amb el mateix tidy que hem fet servir abans, recuperem les dades de del model regresiu en format de tibble per cada país:
+```{r}
+models <- models %>% 
+  mutate(tidied = map(model, tidy)) %>%
+  unnest(tidied) %>% 
+  filter(term == "any")
+```
+
+Amb els models generats i agrupats per a cada país, obtenim unes dades que ens permeten comprovar la variabilitat de les votacions dels països d'una forma aproximada donat que no s'ha entrat a "netejar" les dades en detall.
+Tot i això, podem ajustar millor els resultats si els valor de p queden corregits segons els criteris de la funció d'ajust:
+```{r}
+models_ajustats <- models %>%
+  mutate(p.adjusted = p.adjust(p.value)) %>%
+  filter(p.adjusted < .05)
+```
+
+Així podem de nou visualitzar les dades, per exemple, per veure quins països tenen les tases més elevades de creixement o decreixement dels vots positius:
+```{r}
+models_ajustats %>% arrange(estimate) %>%
+  select(pais) %>%
+  head(4)
+```
+```{r}
+models_ajustats %>% arrange(desc(estimate)) %>%
+  select(pais) %>%
+  head(4)
+```
+

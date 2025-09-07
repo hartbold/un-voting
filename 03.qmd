@@ -1,0 +1,109 @@
+---
+title: "03"
+format: html
+---
+
+Per aprofundir en l'analisi de les votacions, no només en centrem en el resultat o dinàmiques de vot de cada país sino que les contextualitzem dins del marc global en la que es desenvolupen.
+
+D'aquesta manera, partint de la base de dades de `descriptions` que ens ofereix informació sobre la temática de les resulucions, podem veure com cada país vota per a cada tema.
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(purrr)
+library(broom)
+library(countrycode)
+```
+
+
+```{r}
+descriptions <- readRDS("./descriptions.rds")
+glimpse(descriptions)
+
+votes <- readRDS('./votes.rds')
+```
+Els temes són:
+
+```
+me: Palestinian conflict
+nu: Nuclear weapons and nuclear material
+di: Arms control and disarmament
+hr: Human rights
+co: Colonialism
+ec: Economic development
+```
+
+```{r}
+# Nou dataset amb totes les observacions de votació i les descripcions
+votes_j <- votes %>%
+  inner_join(descriptions, by = c("rcid", "session"))
+```
+
+Podem recuperar d'aquesta forma, per exemple, el nombre de votacions referents al conflicte palestí:
+
+```{r}
+votes_j %>% filter(me == 1) %>% group_by(session) %>%
+  summarise(year = session + 1945) %>%
+  ggplot(aes(year)) + geom_histogram(binwidth = 2)
+```
+Amb el temes de les votacions inclosos, podem realitzar un analisis més complert si repliquem els models estadístics com s'ha abans per comprobar la variabilitat del vot positiu:
+
+```{r}
+# afegim el nombre de votacions positives
+votes_j2 <- votes_j %>% 
+  mutate(year = session + 1945) %>%
+  group_by(ccode, year) %>%
+  mutate(total = n(), mean_yes = mean(vote == "1")) %>%
+  ungroup()
+```
+```{r}
+# transformem les variables de la tipologia en una sola columna amb els valors de les variables per cada valor:
+votes_j2 <- votes_j2 %>%
+  pivot_longer(
+    me:ec, 
+    names_to = "topic",
+    values_to = "es_tema"
+  ) %>%
+  filter(es_tema == 1)
+```
+
+
+```{r}
+# recuperem les dades del models de regressió
+votes_model <- votes_j2 %>%
+  nest(-ccode, -topic) %>%
+  mutate(model = map(data , ~lm(mean_yes ~year, .),),
+         ordenada = map(model, tidy))
+```
+```{r}
+votes_mod <- votes_model %>%
+  unnest(ordenada) %>%
+  filter(term == "year") %>% 
+  mutate(p.adjusted = p.adjust(p.value)) %>%
+  filter(p.adjusted < .05)
+```
+
+Per fer les dades més entenibles, substituim les variables com hem fet anteriorment pel país, i també afegim el tipus de tema segons els definits anteriorment:
+
+```{r}
+votes_mod <- votes_mod %>%
+  mutate(pais = countrycode(ccode, "cown", "country.name"), 
+         topic = recode(topic,
+                        me = "Palestinian conflict",
+                        nu = "Nuclear weapons and nuclear material",
+                        di = "Arms control and disarmament",
+                        hr = "Human rights",
+                        co = "Colonialism",
+                        ec = "Economic development"))
+```
+Amb totes les dades organitzades, podem comprovar, per l'exemple espanyol, l'evolució de les seves votacions per tema:
+
+```{r}
+
+ggplot(votes_mod %>% filter(pais == "United States") %>% 
+         unnest(data), aes(year, mean_yes)) + 
+  geom_line() + 
+  facet_wrap(~topic)
+```
+
